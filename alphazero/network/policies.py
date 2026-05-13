@@ -164,8 +164,6 @@ class Policy(nn.Module):
                 "high": self.action_bound,
             }
             # return np.concatenate([-self.action_bound, self.action_bound], dtype=np.float32)
-            # import ipdb
-            # ipdb.set_trace()
             
 
     @torch.no_grad()
@@ -459,8 +457,6 @@ class DiagonalNormalPolicy(Policy):
         )
 
         self.dist_head = nn.Linear(hidden_dimensions[-1], 2 * self.action_dim)
-        # import ipdb
-        # ipdb.set_trace()
         self.dist_head.weight.data.fill_(0)
         self.dist_head.bias.data.fill_(0)
         # self.dist_head.weight.data.fill_(0)
@@ -581,9 +577,8 @@ class DiagonalNormalPolicy(Policy):
                 if len(log_prob.shape) > 1:
                     log_prob = log_prob.sum(dim=-1)
                 log_probs.append(log_prob)
-            except: 
-                import ipdb
-                ipdb.set_trace()
+            except Exception:
+                raise
         # log_probs = 
         mean = lambda x: 0 if len(x) == 0 else sum(x)/len(x)
         # entropy = -log_probs.mean(dim=-1)
@@ -628,8 +623,6 @@ class DiagonalNormalPolicy(Policy):
             normal = D.Normal(mu, sigma)
         action = normal.sample()
         self.train()
-        # import ipdb
-        # ipdb.set_trace()
         if log_prob: 
             return action.detach().cpu().numpy(), normal.log_prob(action).sum()
         else:
@@ -713,22 +706,13 @@ class DensityModel(DiagonalNormalPolicy):
                 input_tensor = input_tensor.unsqueeze(0)
             elif len(input_tensor.shape) == 2:
                 pass
-            else: 
-                import ipdb
-                ipdb.set_trace()
+            else:
+                raise ValueError(f"Unexpected input tensor shape: {input_tensor.shape}")
             density_vec = self.density_trunk(input_tensor.float())
-            if inv_density: 
-                return (
-                    self.density_head(density_vec), 
-                    self.inv_density_head(density_vec), 
-                )
-            else: 
+            if inv_density:
+                return self.density_head(density_vec), self.inv_density_head(density_vec)
+            else:
                 return self.density_head(density_vec)
-            # return self.density_network(input_tensor.float())#.squeeze()
-        except: 
-            import ipdb
-            ipdb.set_trace()
-        # return 1
 
 
     def get_train_data_generalized(
@@ -752,8 +736,6 @@ class DensityModel(DiagonalNormalPolicy):
             output_dict['node_density'], output_dict['inv_density'] = self.density(input_dict['root_state'], input_dict['states'], inv_density=True)
             # output_dict['node_density'], output_dict['inv_density'] = self.density(input_dict['root_state'], random_kd_region_state, inv_density=True)
 
-        # import ipdb
-        # ipdb.set_trace()
 
         return output_dict
 
@@ -815,8 +797,6 @@ class BetterBufferModel(DensityModel):
             normal = D.Normal(mu, sigma)
 
         log_probs = normal.log_prob(actions)
-        # import ipdb
-        # ipdb.set_trace()
         # if reshape:
         log_probs = log_probs.sum(-1).unsqueeze(-1)
 

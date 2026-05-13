@@ -4,6 +4,9 @@ defaults:
   - optimizer: RMSProp
   - policy: ContinuousPolicy
   - loss: A0CLossTuned
+  - maze_env: dubins
+
+name: continuous
     
 
 game: FetchReach-v3 #Pendulum-v0

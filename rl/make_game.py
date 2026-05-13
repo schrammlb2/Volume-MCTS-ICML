@@ -3,10 +3,8 @@
 Custom game generation function
 @author: thomas
 """
-# import gym
 import gymnasium
-import global_config
-from global_config import gym
+import gymnasium as gym
 
 import numpy as np
 from .wrappers import (
@@ -21,24 +19,6 @@ from .wrappers import (
 )
 from .SaveStateWrapper import wrap_with_save_state_wrapper
 
-# Register deterministic FrozenLakes
-from gym.envs.registration import register
-
-
-register(
-    id="FrozenLakeNotSlippery-v0",
-    entry_point="gym.envs.toy_text:FrozenLakeEnv",
-    kwargs={"map_name": "4x4", "is_slippery": False},
-    max_episode_steps=100,
-    reward_threshold=0.78,  # optimum = .8196
-)
-register(
-    id="FrozenLakeNotSlippery-v1",
-    entry_point="gym.envs.toy_text:FrozenLakeEnv",
-    kwargs={"map_name": "8x8", "is_slippery": False},
-    max_episode_steps=100,
-    reward_threshold=0.78,  # optimum = .8196
-)
 
 run_maze = True
 # run_maze = False
@@ -58,7 +38,6 @@ def is_atari_game(env):
 
 
 def make_game(game, run_maze=run_maze):
-    from global_config import gym
     """ Modifications to Env """
     # game = "PointMaze_Open-v3"
     # game = "FetchReach-v3"
@@ -168,9 +147,8 @@ def make_game(game, run_maze=run_maze):
 
     # print(gym)
     # env = gym.make(game)
-    if "Maze" in game: 
-        # env = gym.make(game, continuing_task=False, max_episode_steps=global_config.max_episode_steps)
-        env = gym.make(game, continuing_task=False, max_episode_steps=global_config.max_episode_length)
+    if "Maze" in game:
+        env = gym.make(game, continuing_task=False, max_episode_steps=50)
     else:
         env = gym.make(game)
     env.reset()
@@ -182,11 +160,8 @@ def make_game(game, run_maze=run_maze):
         env.reset()
 
 
-    if global_config.using_gymnasium:
-        from gymnasium.wrappers import StepAPICompatibility
-        env = StepAPICompatibility(env, output_truncation_bool=False)
-    # else:
-    #     env = gym.make(game)
+    from gymnasium.wrappers import StepAPICompatibility
+    env = StepAPICompatibility(env, output_truncation_bool=False)
     # remove timelimit wrapper
     
     

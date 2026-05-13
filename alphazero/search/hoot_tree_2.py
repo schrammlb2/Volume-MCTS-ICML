@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import List, Optional, Union, cast
 
-from alphazero.search.kd_tree import KDTree, Node, KDTreePolicyAlt, KDTreeNode
+from alphazero.search.kd_tree import KDTree
 from copy import deepcopy
 import numpy as np
 import torch
@@ -43,8 +43,6 @@ class HOOTNode(NodeContinuous):
 		self.hoo = POLY_HOO(dim=dim, nu=nu, rho=rho, min_value=-1, max_value=1, 
 			lim_depth=HOO_LIMIT_DEPTH, alpha=alpha, xi=xi, eta=eta)
 
-    # def select(self):
-    #     self.hoot_tree.select(allow_expansion=True)
 
 	def selection(self, depth):
 		if self.is_done or depth >= MAX_MCTS_DEPTH:

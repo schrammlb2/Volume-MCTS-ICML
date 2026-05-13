@@ -1,21 +1,22 @@
 defaults:
   - agent: NGUAgent
-  - mcts: MCTSNGU
+  - mcts: MCTSCountBased
   - optimizer: RMSProp
-  - policy: DensityPolicy
+  - policy: ContinuousPolicy
   - loss: A0CLossTuned
-    
+  - maze_env: dubins
 
-game: HalfCheetah-v4 #Pendulum-v0
-# game: Humanoid-v4 #Pendulum-v0
-# game: Pendulum-v1
+name: never_give_up
+use_kd_tree: true
+
+game: ???
 seed: 34
-num_train_episodes: 45
-max_episode_length: 200
-num_train_epochs: 10
+num_train_episodes: ???
+max_episode_length: ???
+num_train_epochs: ???
 device: cpu
 
 buffer:
   _target_: alphazero.agent.buffers.ReplayBuffer
-  max_size: 3000
-  batch_size: 32
+  max_size: 5000
+  batch_size: 256

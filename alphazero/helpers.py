@@ -1,21 +1,12 @@
 from pathlib import Path
 from typing import Any, List, Tuple, Union
-# import gym
-# import gymnasium as gym
+import gymnasium as gym
+from gymnasium import spaces
 import numpy as np
 import random
-# from gym import spaces
-# from gymnasium import spaces
-import global_config
-from global_config import gym
-from global_config import spaces
 
 from gym import spaces as gym_spaces
 from gymnasium import spaces as gymnasium_spaces
-# from
-# config.
-# import ipdb
-# ipdb.set_trace()
 
 class Object(object):
     pass

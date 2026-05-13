@@ -1,10 +1,12 @@
 defaults:
   - agent: OneShotAgent2
-  - mcts: MCTSOneShot_2
+  - mcts: VolumeMCTS
   - optimizer: RMSProp
-  # - optimizer: Adam
-  - policy: DensityPolicy #ContinuousPolicy #
+  - policy: DensityPolicy
   - loss: OneShotLoss
+  - maze_env: dubins
+
+name: one_shot_2
     
 
 # game: PointMaze_Open-v3 #FetchReach-v3

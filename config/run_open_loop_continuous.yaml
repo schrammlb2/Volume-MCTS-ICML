@@ -1,12 +1,14 @@
 defaults:
   - agent: OneShotAgent2
-  - mcts: MCTSOpenLoopContinuous
+  - mcts: OpenLoopAlphaZero
   - optimizer: RMSProp
-  # - optimizer: Adam
-  - policy: DensityPolicy #ContinuousPolicy #
+  - policy: DensityPolicy
   - loss: OneShotLoss
   - env: Quadcopter
   - her: her
+  - maze_env: dubins
+
+name: open_loop_continuous
     
 
 # game: PointMaze_Open-v3 #FetchReach-v3

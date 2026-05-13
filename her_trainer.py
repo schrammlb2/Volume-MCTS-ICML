@@ -9,7 +9,6 @@ from omegaconf.dictconfig import DictConfig
 from alphazero.agent.losses import A0CLossTuned, A0CLoss
 from alphazero.helpers import check_space, store_actions
 from rl.make_game import make_game
-import global_config
 from utils.logger import Logger
 
 import gymnasium
@@ -98,10 +97,7 @@ class HERTrainer(Trainer):
         raise NotImplemented        
 
     def _run(self, Env, epoch):
-        if global_config.using_gymnasium:
-            state = Env.reset()[0]
-        else:
-            state = Env.reset()
+        state = Env.reset()[0]
         R = 0.0  # Total return counter
         self.agent.reset_mcts(root_state=state)
 
@@ -136,8 +132,6 @@ class HERTrainer(Trainer):
             action, s, actions, counts, Qs, V = self.agent.act(Env=Env)
             if len(actions.shape) == 1:
                 actions.reshape(-1, 1)
-            # import ipdb
-            # ipdb.set_trace()
             self.buffer.store((s, actions, counts, Qs, V))
 
             # Make the true step

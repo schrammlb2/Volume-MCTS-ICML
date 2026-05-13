@@ -1,0 +1,6 @@
+# @package _group_
+env_base: local_maze
+max_size: 10
+max_episode_length: 50
+n_rollouts_per_step: 100
+n_runs: 10

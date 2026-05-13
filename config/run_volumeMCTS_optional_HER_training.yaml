@@ -1,6 +1,6 @@
 defaults:
   - agent: ExternalTrainingHERAgent
-  - mcts: MCTS_HER
+  - mcts: VolumeMCTSHER
   - optimizer: RMSProp
   # - optimizer: Adam
   - policy: HERDensityPolicy #ContinuousPolicy #

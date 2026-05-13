@@ -34,7 +34,7 @@ class Node(ABC):
     V: float
     child_actions: List[Action]
 
-    _slots__ = (
+    __slots__ = (
         "state",
         "r",
         "terminal",
@@ -249,10 +249,6 @@ class NodeContinuous(Node):
         # Child actions
         self.child_actions = []
 
-    # def __new__(cls, *args, **kwargs):
-    #     if cls is NodeContinuous:
-    #         raise TypeError(f"only children of '{cls.__name__}' may be instantiated")
-    #     return object.__new__(cls, *args, **kwargs)
 
     def check_pw(self, c_pw: float, kappa: float) -> bool:
         """Checks whether the criterion for progressive widening is met.

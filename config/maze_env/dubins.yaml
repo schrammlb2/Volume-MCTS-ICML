@@ -1,0 +1,6 @@
+# @package _group_
+env_base: dubins-local_maze
+max_size: 7
+max_episode_length: 50
+n_rollouts_per_step: 100
+n_runs: 10

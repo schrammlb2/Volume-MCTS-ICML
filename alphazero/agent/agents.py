@@ -6,7 +6,7 @@ import torch
 import torch.nn.functional as F
 from torch.nn.utils import clip_grad_norm
 import numpy as np
-import gym
+import gymnasium as gym
 import hydra
 from omegaconf.dictconfig import DictConfig
 
@@ -16,8 +16,7 @@ from alphazero.helpers import stable_normalizer, argmax_key
 from alphazero.agent.buffers import ReplayBuffer
 from alphazero.agent.losses import A0CLoss
 from alphazero.search.mcts import MCTSDiscrete
-from alphazero.policy_calculator import calculate_policy, calculate_policy_with_volume 
-from alphazero.policy_calculator import calculate_policy_with_volume_2
+from alphazero.policy_calculator import calculate_policy, calculate_policy_with_volume_2
 
 
 class Agent(ABC):
@@ -540,9 +539,6 @@ class ContinuousAgent(Agent):
                 action = self.epsilon_greedy(actions=actions, values=counts)
 
 
-        # if len(action.shape) != 1:
-        #     import ipdb
-        #     ipdb.set_trace()
         action = action.reshape(-1)
 
         return action, state, actions, counts, Qs, V
@@ -620,42 +616,16 @@ class NGUAgent(ContinuousAgent):
         self.mcts.kd_tree = kd_tree
 
 
-class RPOAgent(ContinuousAgent):
-    pass
-
-class RPOAdvantageAgent(RPOAgent):
-    def get_tensor_obs(self, obs):        
-        # Qs are currently unused in update
+class RPOAdvantageAgent(ContinuousAgent):
+    def get_tensor_obs(self, obs):
         states = obs['states']
-        actions = obs['actions']
-        counts = obs['counts']
         V_target = obs['values']
-
-        # tensor_obs = {
-        #     key: (
-        #             [ 
-        #                 torch.from_numpy(x).float().to(self.device)
-        #                 for x in item
-        #             ]
-        #             if 
-        #                 type(item) is list 
-        #             else
-        #                 torch.from_numpy(item).float().to(self.device)
-        #         )
-        #     for key, item in obs.items()
-        # }
-        # tensor_obs['advantage'] = [
-        #     torch.from_numpy(Q-V).float().to(self.device)
-        #     for Q, V in zip(obs['Qs'], obs['values'])
-        # ]
         tensor_obs = {}
         tensor_obs['states'] = torch.from_numpy(states).float().to(self.device)
         tensor_obs['actions'] = [
             torch.from_numpy(action).float().to(self.device)
             for action in obs['actions']
         ]
-        # for action in tensor_obs['actions']:
-        #     assert len(action.shape) == 3
         tensor_obs['counts'] = [
             torch.from_numpy(count).float().to(self.device)
             for count in obs['counts']
@@ -695,12 +665,7 @@ class RPOAdvantageAgent(RPOAgent):
 
         self.optimizer.step()
 
-        try: 
-            info_dict = {key: float(value) for key, value in loss_dict.items()}
-        except: 
-            import ipdb
-            ipdb.set_trace()
-        return info_dict
+        return {key: float(value) for key, value in loss_dict.items()}
         
     def act(  # type: ignore[override]
         self, Env: gym.Env,
@@ -719,11 +684,7 @@ class RPOAdvantageAgent(RPOAgent):
             node = self.mcts.root_node
             lam = self.mcts.c_uct*(node.n)**(-1/2)
             policy = calculate_policy(node.child_actions, lam)
-            try:
-                action = np.random.choice(node.child_actions, p=policy).action.reshape(-1)
-            except:
-                import ipdb
-                ipdb.set_trace()
+            action = np.random.choice(node.child_actions, p=policy).action.reshape(-1)
         else:
             if self.epsilon == 0:
                 action = result_dict['actions'][result_dict['counts'].argmax()][np.newaxis]
@@ -733,55 +694,11 @@ class RPOAdvantageAgent(RPOAgent):
         return action, result_dict
 
 
-class RPO_Whole_Tree_Agent(RPOAdvantageAgent):
-    def act(  # type: ignore[override]
-        self, Env: gym.Env,
-    ) -> Tuple[Any, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-
-        self.mcts.search(Env=Env)
-        n_cutoff = 25
-        def walk_tree(node):
-            dicts = []
-            if node.n >= n_cutoff:
-                dicts.append(self.mcts.return_results(self.final_selection, node))
-                for next_action in node.child_actions:
-                    dicts += walk_tree(next_action.child_node)
-            return dicts
-
-
-        dicts = walk_tree(self.mcts.root_node)
-        result_dict = dicts[0]
-
-        self.final_selection = 'rpo'
-        if self.final_selection == "max_value":
-            if self.epsilon == 0:
-                action = result_dict['actions'][result_dict['Qs'].argmax()][np.newaxis]
-            else:
-                action = self.epsilon_greedy(actions=result_dict['actions'], values=result_dict['Qs'])
-        elif self.final_selection == "rpo":
-            node = self.mcts.root_node
-            lam = self.mcts.c_uct*(node.n)**(-1/2)
-            policy = calculate_policy(node.child_actions, lam)
-            action = np.random.choice(node.child_actions, p=policy).action.reshape(-1)
-        else:
-            if self.epsilon == 0:
-                try: 
-                    action = result_dict['actions'][result_dict['counts'].argmax()][np.newaxis]
-                except:
-                    import ipdb
-                    ipdb.set_trace()
-            else:
-                action = self.epsilon_greedy(actions=result_dict['actions'], values=result_dict['counts'])
-
-        # return action, result_dict
-        return action, dicts
-
-class Volume_Agent_2(RPO_Whole_Tree_Agent):
-    def get_tensor_obs(self, obs): 
+class VolumeAgent(RPOAdvantageAgent):
+    def get_tensor_obs(self, obs):
         tensor_obs = super().get_tensor_obs(obs)
-        # for name in ['lambda', 'total_volume', 'hi', 'lo', 'prob', 'base_prob', 'volume', 'local_volume']:
-        for name in ['lambda', 'total_volume', 'hi', 'lo', 'prob', 'base_prob', 
-                    'volume', 'local_volume', 'root_state']:
+        for name in ['lambda', 'total_volume', 'hi', 'lo', 'prob', 'base_prob',
+                     'volume', 'local_volume', 'root_state']:
             tensor_obs[name] = torch.tensor(np.array(obs[name])).float().to(self.device)
         return tensor_obs
     
@@ -812,118 +729,20 @@ class Volume_Agent_2(RPO_Whole_Tree_Agent):
         elif self.final_selection == "rpo":
             node = self.mcts.root_node
             lam = self.mcts.c_uct*(node.n)**(-1/2)
-            # lam = result_dict['lambda']
-            # policy = calculate_policy(node.child_actions, lam).reshape(-1)
             policy = calculate_policy_with_volume_2(node, 
                 result_dict['n'], 1, with_pw=False, 
                 global_total_volume=result_dict['total_volume'])#, 
-            #     # local=True)
-            if len(policy.shape) != 1:
-                import ipdb
-                ipdb.set_trace()
+            assert len(policy.shape) == 1
             action = np.random.choice(node.child_actions, p=policy).action.reshape(-1)
         else:
             if self.epsilon == 0:
-                try: 
-                    action = result_dict['actions'][result_dict['counts'].argmax()][np.newaxis]
-                except:
-                    import ipdb
-                    ipdb.set_trace()
+                action = result_dict['actions'][result_dict['counts'].argmax()][np.newaxis]
             else:
                 action = self.epsilon_greedy(actions=result_dict['actions'], values=result_dict['counts'])
 
-        # return action, result_dict
         return action, dicts
 
-class Volume_Agent_3(RPO_Whole_Tree_Agent):
-    # pass
-    def act(  # type: ignore[override]
-        self, Env: gym.Env,
-    ) -> Tuple[Any, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-
-        self.mcts.search(Env=Env)#, epoch=self.epoch)
-        n_cutoff = 25
-        def walk_tree(node):
-            dicts = []
-            if node.n >= n_cutoff:
-                dicts.append(self.mcts.return_results(self.final_selection, node))
-                for next_action in node.child_actions:
-                    dicts += walk_tree(next_action.child_node)
-            return dicts
-
-
-        dicts = walk_tree(self.mcts.root_node)
-        result_dict = dicts[0]
-        action = result_dict['actions'][result_dict['counts'].argmax()][np.newaxis]
-        # return action, result_dict
-        return action, dicts
-
-class VolumeAgent(RPOAdvantageAgent):
-    pass
-
-class Explorer_Agent(Volume_Agent_2):    
-    def get_tensor_obs(self, obs): 
-        tensor_obs = super().get_tensor_obs(obs)
-        tensor_obs['epoch'] = torch.tensor(obs['epoch']).float().to(self.device)
-        return tensor_obs
-    def act(  # type: ignore[override]
-        self, Env: gym.Env,
-    ) -> Tuple[Any, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-
-        self.mcts.search(Env=Env, epoch=self.epoch)
-        n_cutoff = 25
-        def walk_tree(node):
-            dicts = []
-            if node.n >= n_cutoff:
-                dicts.append(self.mcts.return_results(self.final_selection, node))
-                for next_action in node.child_actions:
-                    dicts += walk_tree(next_action.child_node)
-            return dicts
-
-
-        dicts = walk_tree(self.mcts.root_node)
-        result_dict = dicts[0]
-        action = result_dict['actions'][result_dict['counts'].argmax()][np.newaxis]
-        # return action, result_dict
-        return action, dicts
-
-class MultistepAgent(Volume_Agent_2, NGUAgent):
-    def action_selection_criteria(self, x):
-        return x.n
-
-    def act(  # type: ignore[override]
-        self, Env: gym.Env,
-    ) -> Tuple[Any, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-
-        # self.mcts.search(Env=Env, epoch=self.epoch)
-        self.mcts.search(Env=Env)
-        n_cutoff = 100
-        def walk_tree(node):
-            dicts = []
-            if node.n >= n_cutoff:
-                dicts.append(self.mcts.return_results(self.final_selection, node))
-                for next_action in node.child_actions:
-                    dicts += walk_tree(next_action.child_node)
-            return dicts
-
-
-        dicts = walk_tree(self.mcts.root_node)
-        result_dict = dicts[0]
-        step_cutoff = 10
-        def get_action_sequence(node):
-            if node.n >= step_cutoff:
-                # action = argmax_key(node.child_actions, lambda x: x.n)
-                action = max(node.child_actions, key=self.action_selection_criteria)                
-                return [action.action] + get_action_sequence(action.child_node)
-            else: 
-                return []
-
-        action_list = get_action_sequence(self.mcts.root_node)
-        return action_list, dicts
-        # action = result_dict['actions'][result_dict['counts'].argmax()][np.newaxis]
-        # return action, dicts
-
-class OneShotAgent(MultistepAgent):
+class OneShotAgent(VolumeAgent):
     def train(self, buffer: ReplayBuffer) -> Dict[str, Any]:
         buffer.reshuffle()
         running_loss: Dict[str, Any] = defaultdict(float)
@@ -943,7 +762,6 @@ class OneShotAgent(MultistepAgent):
 
     def get_tensor_obs(self, obs): 
         tensor_obs  = super().get_tensor_obs(obs)
-        # tensor_obs['epoch'] = torch.tensor(obs['epoch']).float().to(self.device)
         tensor_obs['epoch']     = self.epoch
         tensor_obs['gamma']     = self.gamma
         tensor_obs['traj_value']= torch.tensor(obs['traj_value']).unsqueeze(-1)
@@ -962,7 +780,6 @@ class OneShotAgent(MultistepAgent):
         self, Env: gym.Env,
     ) -> Tuple[Any, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
 
-        # self.mcts.search(Env=Env, epoch=self.epoch)
         self.mcts.epoch=self.epoch
         self.mcts.search(Env=Env)
         n_cutoff = 2
@@ -979,27 +796,16 @@ class OneShotAgent(MultistepAgent):
         dicts = walk_tree(self.mcts.root_node)
         result_dict = dicts[0]
         step_cutoff = 2
-        def get_action_sequence(node, i=False):
-            if i:
-                import ipdb
-                ipdb.set_trace()
+        def get_action_sequence(node):
             if node.n >= step_cutoff:
-                # action = argmax_key(node.child_actions, lambda x: x.Q)
-                action = max(node.child_actions, key=self.action_selection_criteria)    
-                # if node.V > action.Q:
-                #     return [] #If current state is better, just stay in that state                    
+                action = max(node.child_actions, key=self.action_selection_criteria)
                 if node.r >= 1.:
                     return []
-
-                return [action.action] + get_action_sequence(action.child_node, i)
-            else: 
+                return [action.action] + get_action_sequence(action.child_node)
+            else:
                 return []
 
-
         action_list = get_action_sequence(self.mcts.root_node)
-        # import ipdb
-        # ipdb.set_trace()
-        # action_list = get_action_sequence(self.mcts.root_node, True)
         return action_list, dicts
 
 
@@ -1008,134 +814,17 @@ class OneShotAgent2(OneShotAgent):
         return x.pessimistic_value
 
 
-class HERAgent(OneShotAgent2):
-    def act(  # type: ignore[override]
-        self, Env: gym.Env,
-    ) -> Tuple[Any, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-
-        # self.mcts.search(Env=Env, epoch=self.epoch)
-        self.mcts.epoch=self.epoch
-        self.mcts.search(Env=Env)
-
-        def random_choice(x): 
-            n_sum = sum([i['N'] for i in x])
-            indices = np.arange(len(x))
-            p = np.array([i['N'] for i in x])/n_sum
-            return np.random.choice(x, p=p)
-
-        n_cutoff = 2
-        n_goals = 4
-        def walk_tree(node):
-            dicts = []
-            goals = []
-            goal = {
-                "achieved_goal": None,
-                "accumulated_reward": 0, #Accumulated reward between goal being sampled and current state
-                "N":1 #Number of times most recent ancestor was expanded
-            }
-            if node.n >= n_cutoff:
-                for next_action in node.child_actions:
-                    child_dict, child_goals = walk_tree(next_action.child_node)
-                    dicts += child_dict
-                    goals += child_goals
-
-                new_dict = self.mcts.return_results(self.final_selection, node)
-                new_goal = new_dict['raw_obs']
-                new_goal["N"] = 1
-                new_goal['accumulated_reward'] = 0
-                new_goal['depth'] = 0
-                for _ in range(n_goals):
-                    goals.append(new_goal)
-
-                # selected_goals = [copy.deepcopy(random_choice(goals)) for _ in range(n_goals)]
-                selected_goals = [copy.deepcopy(random_choice(goals)) for _ in range(n_goals)]
-                for goal in selected_goals:
-                    goal_for_parsing = {
-                        "observation": new_dict['raw_obs']['observation'],
-                        "desired_goal": goal['achieved_goal']
-                    }
-                    goal['state'] = Env.observation(goal_for_parsing)
-                    goal['accumulated_reward'] = Env.compute_reward(
-                        new_dict['raw_obs']['achieved_goal'],
-                        goal['achieved_goal'], None
-                    ) + self.mcts.gamma*goal['accumulated_reward']
-                    goal["N"] = node.n
-                    goal["depth"] += 1
-                new_dict['HER_goals'] = selected_goals
-
-                dicts.append(new_dict)
-            else: 
-                selected_goals = []
-            return dicts, selected_goals
-
-
-        self.mcts.preprocess_return_results()
-
-        dicts, _ = walk_tree(self.mcts.root_node)
-
-        result_dict = dicts[0]
-        step_cutoff = 2
-        def get_action_sequence(node, i=False):
-            if i:
-                import ipdb
-                ipdb.set_trace()
-            if node.n >= step_cutoff:
-                action = max(node.child_actions, key=self.action_selection_criteria)                   
-                if node.r >= 1.:
-                    return []
-
-                return [action.action] + get_action_sequence(action.child_node, i)
-            else: 
-                return []
-
-
-        action_list = get_action_sequence(self.mcts.root_node)
-        return action_list, dicts
-
-
-    def get_tensor_obs(self, obs): 
-        tensor_obs  = super().get_tensor_obs(obs)
-        # tensor_obs['epoch'] = torch.tensor(obs['epoch']).float().to(self.device)
-        tensor_obs['epoch']     = self.epoch
-        tensor_obs['gamma']     = self.gamma
-        tensor_obs['traj_value']= torch.tensor(obs['traj_value']).unsqueeze(-1)
-        tensor_obs['children_unweighted_density'] = [
-            torch.tensor(v)
-            for v in obs['children_unweighted_density']
-        ]
-        tensor_obs['base_prob'] = torch.tensor(obs['base_prob'])
-        HER_observations = []
-        HER_targets = []
-        for goal in obs['HER_goals']:
-            for o in goal:
-                # HER_observations.append(torch.tensor(o['observation']))
-                HER_observations.append(torch.tensor(o['state']))
-                HER_targets.append(torch.tensor(o['accumulated_reward']))
-
-        tensor_obs['HER_observations'] = torch.stack(HER_observations, dim=0).float()
-        tensor_obs['HER_targets'] = torch.stack(HER_targets, dim=0).unsqueeze(dim=-1).float()
-
-        return tensor_obs
-
-
-
-
 class ExternalTrainingHERAgent(OneShotAgent2):
     def set_network(self, new_network):
-        # del self.mcts.model
-        # self.HER_model = new_network
         self.nn = new_network
         self.mcts.model = new_network
         self.optimizer = hydra.utils.instantiate(
             self.optimizer_cfg, params=self.nn.parameters()
         )
-        # self.HER_model = self.nn
-# class HERAgent(OneShotAgent2):
     def act(  # type: ignore[override]
         self, Env: gym.Env,
     ) -> Tuple[Any, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
 
-        # self.mcts.search(Env=Env, epoch=self.epoch)
         self.mcts.epoch=self.epoch
         self.mcts.search(Env=Env)
 
@@ -1164,10 +853,7 @@ class ExternalTrainingHERAgent(OneShotAgent2):
                     dicts += child_dict
                     accumulated_her_dicts += next_her_dicts
 
-                    if len(child_goals) < len(goals):
-                        import ipdb
-                        ipdb.set_trace()
-
+                    assert len(child_goals) >= len(goals)
                     for i in range(n_goals):
                         goals[i].append(child_goals[i])
 
@@ -1181,9 +867,7 @@ class ExternalTrainingHERAgent(OneShotAgent2):
                         'child_goals': child_goals,
                         't_remaining': [0],
                         'col': False,
-                        # 'vol': new_dict['local_volume']/len(node.child_actions),
                         'vol': [next_action.child_node.local_unweighted_volume],
-                        # 'all_future_goals':[]
                     })
 
                 new_goal = new_dict['raw_obs']
@@ -1259,368 +943,35 @@ class ExternalTrainingHERAgent(OneShotAgent2):
 
         result_dict = dicts[0]
         step_cutoff = 2
-        def get_action_sequence(node, i=False):
-            if i:
-                import ipdb
-                ipdb.set_trace()
+        def get_action_sequence(node):
             if node.n >= step_cutoff:
-                action = max(node.child_actions, key=self.action_selection_criteria)                   
+                action = max(node.child_actions, key=self.action_selection_criteria)
                 if node.r >= 1.:
                     return []
-
-                return [action.action] + get_action_sequence(action.child_node, i)
-            else: 
+                return [action.action] + get_action_sequence(action.child_node)
+            else:
                 return []
-
 
         action_list = get_action_sequence(self.mcts.root_node)
         return action_list, dicts, final_her_dict
 
-    # def act(  # type: ignore[override]
-    #     self, Env: gym.Env,
-    # ) -> Tuple[Any, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    #     #Correct but slow version
-    #     self.mcts.epoch=self.epoch
-    #     self.mcts.search(Env=Env)
-
-    #     def random_choice(x): 
-    #         n_sum = sum([i['N'] for i in x])
-    #         indices = np.arange(len(x))
-    #         p = np.array([i['N'] for i in x])/n_sum
-    #         return np.random.choice(x, p=p)
-
-    #     n_cutoff = 2
-    #     n_goals = 4
-    #     def walk_tree(node):
-    #         accumulated_her_dicts = []
-    #         dicts = []
-    #         goals = [[] for _ in range(n_goals)]
-    #         goal = {
-    #             "achieved_goal": None,
-    #             "accumulated_reward": 0, #Accumulated reward between goal being sampled and current state
-    #             "N":1 #Number of times most recent ancestor was expanded
-    #         }
-    #         new_dict = self.mcts.return_results(self.final_selection, node)
-    #         if node.n >= n_cutoff:
-    #             her_dicts = []
-    #             all_child_goals = []
-    #             child_goal_list = []
-    #             for next_action in node.child_actions:
-    #                 child_dict, next_her_dicts, next_s, child_goals = walk_tree(next_action.child_node)
-    #                 child_goal_list.append((next_action.child_node, child_goals))
-    #                 dicts += child_dict
-    #                 accumulated_her_dicts += next_her_dicts
-    #                 all_child_goals += child_goals
-
-    #                 her_dicts.append({
-    #                     'obs': new_dict['raw_obs']['observation'],
-    #                     'obs_next': next_s['observation'],
-    #                     'actions': next_action.action,
-    #                     'ag': new_dict['raw_obs']['achieved_goal'],
-    #                     'ag_next': next_s['achieved_goal'],
-    #                     'g': new_dict['raw_obs']['achieved_goal'],
-    #                     'child_goals': child_goals,
-    #                     't_remaining': [0],
-    #                     'col': False,
-    #                     'node_depth': node.depth,
-    #                     'her_goals': []
-    #                     # 'all_future_goals':[]
-    #                 })
-
-    #             new_goal = new_dict['raw_obs']
-    #             new_goal["N"] = 1
-    #             new_goal['accumulated_reward'] = 0
-    #             new_goal['depth'] = 0
-
-    #             goal_num = len(child_goals)
-    #             selectable_goals = all_child_goals + [new_goal]
-
-    #             selected_goals = []
-    #             for i in range(n_goals):
-    #                 goal = np.random.choice(selectable_goals)
-    #                 selected_goals.append(goal)
-    #                 for hd in her_dicts:
-    #                     hd['her_goals'].append(goal)
-
-    #             accumulated_her_dicts += her_dicts
-
-    #             for goal in selected_goals:
-    #                 goal['state'] = Env.observation(goal)
-    #                 goal['accumulated_reward'] = Env.compute_reward(
-    #                     new_dict['raw_obs']['achieved_goal'],
-    #                     goal['achieved_goal'], None
-    #                 ) + self.mcts.gamma*goal['accumulated_reward']
-    #                 goal["N"] = node.n
-    #                 goal["depth"] += 1
-    #             new_dict['HER_goals'] = selected_goals
-
-    #             dicts.append(new_dict)
-    #         else: 
-    #             selected_goals = []
-    #             for _ in range(n_goals):
-    #                 appending_goal = copy.deepcopy(new_dict['raw_obs'])
-    #                 appending_goal['accumulated_reward'] = 0
-    #                 appending_goal['depth'] = 1
-    #                 appending_goal["N"] = 1
-    #                 selected_goals.append(appending_goal)
-    #             selectable_goals = [appending_goal]
-
-    #         s = new_dict['raw_obs']
-    #         for g in selected_goals:
-    #             assert type(g) == dict
-    #             assert 'achieved_goal' in g.keys()
-    #             assert 'N' in g.keys()
-
-    #         return dicts, accumulated_her_dicts, s, selectable_goals
-
-    #     self.mcts.preprocess_return_results()
-
-    #     dicts, her_dicts, _, _ = walk_tree(self.mcts.root_node)
-    #     for hd in her_dicts:
-    #         # hd['old_her_goals'] = hd['her_goals']
-    #         hd['her_goals'] = np.stack([g['achieved_goal'] for g in hd['her_goals']], axis=0)
-
-    #     final_her_dict = {
-    #         'obs': [],
-    #         'obs_next': [],
-    #         'actions': [],
-    #         'ag': [],
-    #         'ag_next': [],
-    #         'g': [],
-    #         # 'child_goals': [],
-    #         't_remaining': [],
-    #         'col': [],
-    #         # 'node_depth': [],
-    #         'her_goals': []
-    #         # 'all_future_goals':[]
-    #     }
-    #     for i in range(len(her_dicts)):
-    #         for key in final_her_dict.keys():
-    #             final_her_dict[key].append(her_dicts[i][key])
-
-        
-    #     for key in final_her_dict.keys():
-    #         final_her_dict[key] = np.array(final_her_dict[key])
-
-    #     result_dict = dicts[0]
-    #     step_cutoff = 2
-    #     def get_action_sequence(node, i=False):
-    #         if i:
-    #             import ipdb
-    #             ipdb.set_trace()
-    #         if node.n >= step_cutoff:
-    #             action = max(node.child_actions, key=self.action_selection_criteria)                   
-    #             if node.r >= 1.:
-    #                 return []
-
-    #             return [action.action] + get_action_sequence(action.child_node, i)
-    #         else: 
-    #             return []
-
-    #     action_list = get_action_sequence(self.mcts.root_node)
-    #     return action_list, dicts, final_her_dict
-
-
-    def get_tensor_obs(self, obs): 
-        tensor_obs  = super().get_tensor_obs(obs)
-        # tensor_obs['epoch'] = torch.tensor(obs['epoch']).float().to(self.device)
-        tensor_obs['epoch']     = self.epoch
-        tensor_obs['gamma']     = self.gamma
-        tensor_obs['traj_value']= torch.tensor(obs['traj_value']).unsqueeze(-1)
-        tensor_obs['children_unweighted_density'] = [
-            torch.tensor(v)
-            for v in obs['children_unweighted_density']
-        ]
-        tensor_obs['base_prob'] = torch.tensor(obs['base_prob'])
+    def get_tensor_obs(self, obs):
+        tensor_obs = super().get_tensor_obs(obs)
         HER_observations = []
         HER_targets = []
         for goal in obs['HER_goals']:
             for o in goal:
-                # HER_observations.append(torch.tensor(o['observation']))
                 HER_observations.append(torch.tensor(o['state']))
                 HER_targets.append(torch.tensor(o['accumulated_reward']))
-
         tensor_obs['HER_observations'] = torch.stack(HER_observations, dim=0).float()
         tensor_obs['HER_targets'] = torch.stack(HER_targets, dim=0).unsqueeze(dim=-1).float()
-
         return tensor_obs
 
 
-
-class OffPolicyHERAgent(OneShotAgent2):
-    # pass
-    def __init__(
-        self,
-        policy_cfg: DictConfig,
-        mcts_cfg: DictConfig,
-        loss_cfg: DictConfig,
-        optimizer_cfg: DictConfig,
-        final_selection: str,
-        epsilon: float,
-        train_epochs: int,
-        grad_clip: float,
-        device: str,
-    ) -> None:
-        super().__init__(
-            policy_cfg=policy_cfg,
-            loss_cfg=loss_cfg,
-            mcts_cfg=mcts_cfg,
-            optimizer_cfg=optimizer_cfg,
-            final_selection=final_selection,
-            epsilon=epsilon,
-            train_epochs=train_epochs,
-            grad_clip=grad_clip,
-            device=device,
-        )
-        self.mcts_cfg = mcts_cfg
-        self.epsilon = epsilon
-
-    def set_network(self, env_name):
-        import pickle
-        import os
-        directory = os.getcwd().split("outputs")[0]
-        filename = directory + f"transfer folder/{env_name}.pkl"
-        with open(filename, 'rb') as file:
-            self.HER_model = pickle.load(file)
-        # self.HER_model = self.nn
-        
-        print(f"we are using the HER agent at {filename}")
-        self.mcts = hydra.utils.instantiate(self.mcts_cfg, model=self.HER_model)
-
-
-class ContinuousOffPolicyHERAgent(ContinuousAgent):
-    def __init__(
-        self,
-        policy_cfg: DictConfig,
-        mcts_cfg: DictConfig,
-        loss_cfg: DictConfig,
-        optimizer_cfg: DictConfig,
-        final_selection: str,
-        epsilon: float,
-        train_epochs: int,
-        grad_clip: float,
-        device: str,
-    ) -> None:
-        super().__init__(
-            policy_cfg=policy_cfg,
-            loss_cfg=loss_cfg,
-            mcts_cfg=mcts_cfg,
-            optimizer_cfg=optimizer_cfg,
-            final_selection=final_selection,
-            epsilon=epsilon,
-            train_epochs=train_epochs,
-            grad_clip=grad_clip,
-            device=device,
-        )
-        self.mcts_cfg = mcts_cfg
-
-    def set_network(self, env_name):
-        import pickle
-        import os
-        directory = os.getcwd().split("outputs")[0]
-        filename = directory + f"transfer folder/{env_name}.pkl"
-        with open(filename, 'rb') as file:
-            self.HER_model = pickle.load(file)
-            
-        print(f"we are using the HER agent at {filename}")
-        self.mcts = hydra.utils.instantiate(self.mcts_cfg, model=self.HER_model)
-
 class ContinuousExternalTrainingHERAgent(ContinuousAgent):
-    # def __init__(
-    #     self,
-    #     policy_cfg: DictConfig,
-    #     mcts_cfg: DictConfig,
-    #     loss_cfg: DictConfig,
-    #     optimizer_cfg: DictConfig,
-    #     final_selection: str,
-    #     epsilon: float,
-    #     train_epochs: int,
-    #     grad_clip: float,
-    #     device: str,
-    # ) -> None:
-    #     super().__init__(
-    #         policy_cfg=policy_cfg,
-    #         loss_cfg=loss_cfg,
-    #         mcts_cfg=mcts_cfg,
-    #         optimizer_cfg=optimizer_cfg,
-    #         final_selection=final_selection,
-    #         epsilon=epsilon,
-    #         train_epochs=train_epochs,
-    #         grad_clip=grad_clip,
-    #         device=device,
-    #     )
-
-    #     self.device = torch.device(device)
-    #     self.nn = hydra.utils.call(policy_cfg).to(torch.device(device))
-    #     self.mcts = hydra.utils.instantiate(mcts_cfg, model=self.nn)
-    #     self.loss = hydra.utils.instantiate(loss_cfg).to(self.device)
-    #     self.optimizer_cfg = optimizer_cfg
-    #     self.optimizer = hydra.utils.instantiate(
-    #         optimizer_cfg, params=self.nn.parameters()
-    #     )
-    #     self.epsilon = epsilon
-
-    #     self.final_selection = final_selection
-    #     self.train_epochs = train_epochs
-    #     self.clip = grad_clip
-
-
-    #     del self.nn
     def set_network(self, new_network):
-        # del self.mcts.model
-        # self.HER_model = new_network
         self.nn = new_network
         self.mcts.model = new_network
         self.optimizer = hydra.utils.instantiate(
             self.optimizer_cfg, params=self.nn.parameters()
         )
-
-class BetterBufferAgent(OneShotAgent2):    
-    def train(self, buffer: ReplayBuffer) -> Dict[str, Any]:
-        buffer.reshuffle()
-        running_loss: Dict[str, Any] = defaultdict(float)
-        for epoch in range(self.train_epochs*100):
-            obs = buffer.sample(buffer.batch_size)
-            loss = self.update(obs)
-            for key in loss.keys():
-                running_loss[key] += loss[key]
-
-        for val in running_loss.values():
-            val = val / (self.train_epochs)
-        return running_loss
-    def get_tensor_obs(self, obs):        
-        tensor_obs = {}
-        for key in obs.keys():
-            tensor_obs[key] = torch.tensor(obs[key])
-        tensor_obs['epoch']     = self.epoch
-        tensor_obs['gamma']     = self.gamma
-        tensor_obs['traj_value']= torch.tensor(obs['traj_value']).unsqueeze(-1)
-        tensor_obs['advantage'] = tensor_obs['Qs'] - tensor_obs['values']
-        
-        return tensor_obs
-
-    def update(
-        self, obs: Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
-    ) -> Dict[str, float]:
-        # zero out gradients
-        for param in self.nn.parameters():
-            param.grad = None
-
-        tensor_obs = self.get_tensor_obs(obs)
-        train_data_dict = self.nn.get_train_data_generalized(tensor_obs)
-
-        loss_dict = self.loss(tensor_obs=tensor_obs, train_data_dict=train_data_dict)
-
-        loss_dict["loss"].backward()
-
-        if self.clip:
-            clip_grad_norm(self.nn.parameters(), self.clip)
-
-        self.optimizer.step()
-
-        try: 
-            info_dict = {key: float(value) for key, value in loss_dict.items()}
-        except: 
-            import ipdb
-            ipdb.set_trace()
-        return info_dict

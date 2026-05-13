@@ -1,0 +1,11 @@
+# @package _group_
+_target_: alphazero.search.mcts.MCTSCountBased
+n_rollouts: 1250
+c_pw: 1
+kappa: 0.5
+gamma: 0.95
+c_uct: 1
+epsilon: 0
+V_target_policy: off_policy
+device: ${device}
+root_state: null

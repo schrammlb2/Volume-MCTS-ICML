@@ -9,7 +9,6 @@ from omegaconf.dictconfig import DictConfig
 from alphazero.agent.losses import A0CLossTuned, A0CLoss
 from alphazero.helpers import check_space, store_actions
 from rl.make_game import make_game
-import global_config
 from utils.logger import Logger
 
 import gymnasium
@@ -110,10 +109,7 @@ class OpenLoopTrainer(Trainer):
     def run(self, Env, epoch):
         # agent.set_network(her_agent.get_policy_interface())
         # buffer.clear()
-        if global_config.using_gymnasium:
-            state = Env.reset()[0]
-        else:
-            state = Env.reset()
+        state = Env.reset()[0]
         R = 0.0  # Total return counter
 
         observation = Env.get_goal_obs()
@@ -122,7 +118,6 @@ class OpenLoopTrainer(Trainer):
         ep_col = []
 
 
-        # import ipdb 
         self.agent.reset_mcts(root_state=state)
         self.agent.epoch = epoch
         action_buffer = []
@@ -171,11 +166,7 @@ class OpenLoopTrainer(Trainer):
             R += step_reward
 
         #     if step_reward > 1: 
-        #         import ipdb
-        #         ipdb.set_trace()
         #     if R > t + 1.01:
-        #         import ipdb
-        #         ipdb.set_trace() 
 
 
         #     if terminal or t == self.cfg.max_episode_length - 1:
@@ -189,8 +180,6 @@ class OpenLoopTrainer(Trainer):
         #         # reset the mcts as we can't reuse the tree
         #         self.agent.reset_mcts(root_state=state)
         # if R > 30: 
-        #     import ipdb
-        #     ipdb.set_trace()
             if step_reward > 0:
                 final_R = max(final_R, step_reward*(self.cfg.max_episode_length - 1 - t))    
             self.agent.reset_mcts(root_state=state)

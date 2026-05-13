@@ -9,7 +9,6 @@ from omegaconf.dictconfig import DictConfig
 from alphazero.agent.losses import A0CLossTuned, A0CLoss
 from alphazero.helpers import check_space, store_actions
 from rl.make_game import make_game
-import global_config
 from utils.logger import Logger
 
 import gymnasium
@@ -167,9 +166,7 @@ class SSTTrainer(Trainer):
         cost, success = test.testPlanner(prob_func,1,self.rollouts + 1,
             None, 'stable-sparse-rrt', **plannerParams)
 
-        if type(cost) is list: 
-            import ipdb
-            ipdb.set_trace()
+        assert not isinstance(cost, list), f"SST planner returned list cost: {cost}"
 
 
         if cost > self.cfg.max_episode_length: 
